@@ -1,126 +1,107 @@
 # Quick Start
 
-## Instalar
+## 1. Construct a Survey Object
 
 ```r
-remotes::install_github("metasurveyr/metasurvey")
 library(metasurvey)
-```
 
-## 1. Crear un Survey
-
-```r
-# Desde un data.table
-dt <- data.table::data.table(
-  id = 1:1000,
-  ingreso = runif(1000, 5000, 50000),
-  edad = sample(18:80, 1000, replace = TRUE),
-  departamento = sample(1:19, 1000, replace = TRUE),
-  peso = runif(1000, 0.5, 3)
-)
+dt <- data.table::fread("microdata.csv")
 
 svy <- Survey$new(
   data = dt,
   edition = "2023",
   type = "ech",
+  psu = NULL,                          # NULL → simple random sampling
   engine = "data.table",
-  weight = add_weight(annual = "peso")
+  weight = add_weight(annual = "w_ano", monthly = "w_mes")
 )
+```
 
-# O con survey_empty + set_data
+`add_weight()` returns a named list mapping estimation types to weight column names. The design (`svydesign`) is **not** constructed here — it's deferred until needed.
+
+Alternative — functional constructor:
+
+```r
 svy <- survey_empty(type = "ech", edition = "2023") |>
   set_data(dt)
 ```
 
-## 2. Aplicar steps
+## 2. Apply Steps
 
-Los steps son transformaciones lazy que se registran pero no se ejecutan hasta `bake_steps()`.
+Steps are lazy by default. They record transformations without executing them.
 
 ```r
 svy <- svy |>
-  step_compute(ingreso_pc = ingreso / 4.2) |>
-  step_recode(
-    tramo_edad = ifelse(edad < 30, "joven",
-                 ifelse(edad < 60, "adulto", "mayor"))
-  ) |>
-  step_rename(depto = departamento) |>
-  step_remove(id) |>
-  bake_steps()
-
-# Ver los datos
-head(get_data(svy))
+  step_compute(income_pc = ht11 / d26) |>
+  step_recode(poor = as.integer(income_pc < poverty_line)) |>
+  step_rename(department = dpto) |>
+  step_remove(ht11, d26) |>
+  bake_steps()  # ← materializes all pending steps
 ```
 
-## 3. Crear una receta
+At this point `get_data(svy)` contains the transformed `data.table` with columns `income_pc`, `poor`, `department` added and `ht11`, `d26` removed.
 
-Una receta empaqueta steps + metadata para reproducibilidad.
+## 3. Bundle into a Recipe
 
 ```r
-mi_receta <- recipe(
-  name = "indicadores_ingreso",
-  user = "mi_nombre",
+r <- recipe(
+  name = "poverty_indicators",
+  user = "researcher",
   svy = svy,
-  description = "Calcula ingreso per capita y tramos de edad",
-  step_compute(svy, ingreso_pc = ingreso / 4.2),
-  step_recode(svy, tramo_edad = ifelse(edad < 30, "joven",
-                    ifelse(edad < 60, "adulto", "mayor")))
+  description = "Per-capita income and monetary poverty flag",
+  step_compute(svy, income_pc = ht11 / d26),
+  step_recode(svy, poor = as.integer(income_pc < poverty_line)),
+  step_remove(svy, ht11, d26)
 )
 
-# Guardar como JSON
-save_recipe(mi_receta, "mi_receta.json")
-
-# Cargar
-mi_receta <- read_recipe("mi_receta.json")
+save_recipe(r, "poverty_indicators.json")
 ```
 
-## 4. Aplicar receta a otro survey
+## 4. Apply Recipe to New Data
 
 ```r
 svy_2024 <- Survey$new(
-  data = data.table::fread("ech_2024.csv"),
+  data = data.table::fread("microdata_2024.csv"),
   edition = "2024", type = "ech",
   engine = "data.table",
-  weight = add_weight(annual = "pesoano")
+  weight = add_weight(annual = "w_ano")
 )
 
+r <- read_recipe("poverty_indicators.json")
+r$validate(svy_2024)  # checks that ht11, d26, poverty_line exist
+
 svy_2024 <- svy_2024 |>
-  add_recipe(mi_receta) |>
+  add_recipe(r) |>
   bake_recipes()
 ```
 
-## 5. Estimar con workflow
+## 5. Run Estimation
 
 ```r
-resultado <- workflow(
-  survey = list(svy),
-  svymean(~ingreso_pc, na.rm = TRUE),
-  svytotal(~tramo_edad, na.rm = TRUE),
+result <- workflow(
+  survey = list(svy, svy_2024),
+  svymean(~poor, na.rm = TRUE),
+  svytotal(~poor, na.rm = TRUE),
   estimation_type = "annual"
 )
-
-print(resultado)
-#>           stat    value      se       cv estimation_type survey_edition
-#> 1:  ingreso_pc 12345.67  234.56  0.019          annual           2023
-#> 2: tramo_edad1   450000 12000.0  0.027          annual           2023
-#> ...
 ```
 
-## 6. Publicar (opcional)
+Returns a `data.table`:
+
+| stat | value | se | cv | estimation_type | survey_edition |
+|------|-------|----|----|-----------------|----------------|
+| poor | 0.125 | 0.005 | 0.040 | annual | 2023 |
+| poor | 0.118 | 0.005 | 0.042 | annual | 2024 |
+| poor | 125000 | 3200 | 0.026 | annual | 2023 |
+| poor | 115000 | 3100 | 0.027 | annual | 2024 |
+
+## 6. Publish (Optional)
 
 ```r
-# Configurar API
 configure_api(url = "https://metasurvey-api-production.up.railway.app")
-api_login("mi@email.com", "password")
+api_login("email@example.com", "password")
+api_publish_recipe(r)
 
-# Publicar receta
-api_publish_recipe(mi_receta)
-
-# Explorar recetas de la comunidad
-explore_recipes()  # Abre Shiny app
+# Interactive browser
+explore_recipes()
 ```
-
-## Siguiente
-
-- [Step Pipeline](Step-Pipeline) — Todos los tipos de steps en detalle
-- [Recipe System](Recipe-System) — Sistema de recetas completo
-- [Workflow System](Workflow-System) — Estimaciones estadisticas

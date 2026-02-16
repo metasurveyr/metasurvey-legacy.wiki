@@ -1,166 +1,177 @@
 # Step Pipeline
 
-Los steps son la unidad basica de transformacion en metasurvey. Cada step modifica los datos del survey de forma declarativa y reproducible.
+Steps are the atomic transformation unit. Each `step_*()` call captures an unevaluated expression, wraps it in a `Step` R6 object, and appends it to the survey's step list. Execution is deferred to `bake_steps()`.
 
-## Tipos de steps
+## Step Types
 
-| Step | Descripcion | Ejemplo |
-|------|-------------|---------|
-| `step_compute()` | Crear o modificar columnas | `step_compute(svy, x = a + b)` |
-| `step_recode()` | Recodificar valores | `step_recode(svy, cat = ifelse(x > 5, 1, 0))` |
-| `step_rename()` | Renombrar columnas | `step_rename(svy, nuevo = viejo)` |
-| `step_remove()` | Eliminar columnas | `step_remove(svy, col1, col2)` |
-| `step_join()` | Unir con otro dataset | `step_join(svy, otro_dt, by = "id")` |
+| Type | Function | Internal Implementation |
+|------|----------|------------------------|
+| `compute` | `step_compute()` | `data.table` `:=` assignment |
+| `recode` | `step_recode()` | `data.table` `:=` with conditional expressions |
+| `rename` | `step_rename()` | `data.table::setnames()` |
+| `remove` | `step_remove()` | Column deletion via `:=`(col = NULL) |
+| `join` | `step_join()` | `merge.data.table()` |
 
 ## step_compute()
 
-Crea nuevas columnas o modifica existentes. Internamente usa la sintaxis `j` de data.table.
+Creates or modifies columns. Expressions are evaluated in the `data.table` environment.
 
 ```r
-# Una columna
-svy |> step_compute(ingreso_pc = ingreso_total / n_personas)
+# Single column
+svy |> step_compute(income_pc = total_income / household_size)
 
-# Multiples columnas
+# Multiple columns in one call
 svy |> step_compute(
-  ingreso_pc = ingreso_total / n_personas,
-  log_ingreso = log(ingreso_total)
+  income_pc = total_income / household_size,
+  log_income = log(total_income)
 )
 
-# Con .by para agregaciones
+# Grouped aggregation via .by
 svy |> step_compute(
-  ingreso_medio_depto = mean(ingreso_total),
-  .by = departamento
+  mean_income_dept = mean(total_income, na.rm = TRUE),
+  .by = department
 )
 ```
 
+**Internals:** When `.by` is specified, `compute()` evaluates the expression per-group via `dt[, j, by = .by]`, then merges back via `merge.data.table()`. Without `.by`, it evaluates inline with `:=`.
+
 ## step_recode()
 
-Recodifica valores. Ideal para crear variables categoricas.
+Semantically identical to `step_compute()` but signals intent: value recoding rather than derived computation. Useful for recipe documentation and `doc()` output.
 
 ```r
-# Recodificacion simple
 svy |> step_recode(
-  pobre = ifelse(ingreso_pc < linea_pobreza, 1, 0)
+  poverty_status = ifelse(income_pc < poverty_line, 1L, 0L)
 )
 
-# Multiples categorias
 svy |> step_recode(
-  quintil = cut(ingreso_pc,
-    breaks = quantile(ingreso_pc, probs = 0:5/5, na.rm = TRUE),
-    labels = 1:5, include.lowest = TRUE
-  )
-)
-
-# Recodificacion condicional compleja
-svy |> step_recode(
-  condicion_actividad = ifelse(
-    trabaja == 1, "ocupado",
-    ifelse(busca_trabajo == 1, "desocupado", "inactivo")
+  age_group = cut(age,
+    breaks = c(0, 18, 30, 60, Inf),
+    labels = c("minor", "young", "adult", "senior"),
+    right = FALSE
   )
 )
 ```
 
 ## step_rename()
 
-Renombra columnas.
+Renames columns. Syntax: `new_name = old_name`.
 
 ```r
 svy |> step_rename(
-  departamento = d9,
-  edad = e27,
-  sexo = e26
+  department = d9,
+  age = e27,
+  sex = e26
 )
 ```
 
+**Note:** With `lazy_processing = FALSE`, rename executes immediately via `setnames()`. With lazy (default), it's recorded and applied at `bake_steps()`.
+
 ## step_remove()
 
-Elimina columnas del dataset.
+Drops columns from the data.table.
 
 ```r
-# Columnas individuales
-svy |> step_remove(temp_var, aux_col)
+svy |> step_remove(temp_var, auxiliary_col)
+```
 
-# Util para limpiar variables intermedias despues de computos
+Common pattern — compute intermediate, then clean up:
+
+```r
 svy |>
-  step_compute(temp = x * 2, resultado = temp + y) |>
-  step_remove(temp)
+  step_compute(temp = x * 2, result = temp + y) |>
+  step_remove(temp) |>
+  bake_steps()
 ```
 
 ## step_join()
 
-Une el survey con otro dataset.
+Merges external data into the survey. Uses `merge.data.table()` internally.
 
 ```r
-# Join con tabla externa
-tabla_lpz <- data.table::data.table(
-  departamento = 1:19,
-  linea_pobreza = c(15000, 12000, ...)
+poverty_lines <- data.table::data.table(
+  department = 1:19,
+  poverty_line = c(15000, 12000, ...)
 )
 
-svy |> step_join(tabla_lpz, by = "departamento")
+svy |> step_join(poverty_lines, by = "department")
 ```
 
-## Evaluacion lazy vs inmediata
+## Execution Model
 
-Por defecto, los steps son **lazy**: se registran pero no se ejecutan.
+### Lazy (default)
 
 ```r
-# Lazy (default): solo registra
+options(metasurvey.lazy_processing = TRUE)  # default
+
 svy <- svy |>
-  step_compute(x = a + b) |>
-  step_recode(cat = ifelse(x > 5, 1, 0))
+  step_compute(x = a + b) |>   # Step appended, data unchanged
+  step_recode(cat = x > 5)     # Step appended, data unchanged
 
-get_steps(svy)
-#> [[1]] step_compute: x = a + b (pending)
-#> [[2]] step_recode: cat = ifelse(x > 5, 1, 0) (pending)
+length(get_steps(svy))  # 2
+get_data(svy)$x         # NULL — not materialized yet
 
-# Materializar
-svy <- bake_steps(svy)
+svy <- bake_steps(svy)  # Executes all pending steps sequentially
+get_data(svy)$x         # numeric vector — now materialized
 ```
 
-Para ejecucion inmediata:
+`bake_steps()` iterates `svy$steps`, evaluates each where `bake == FALSE`, sets `bake <- TRUE`, and returns the modified survey. Already-baked steps are skipped.
+
+### Immediate
 
 ```r
 options(metasurvey.lazy_processing = FALSE)
-# Ahora los steps se ejecutan al llamarlos
+
+svy <- svy |> step_compute(x = a + b)  # Executes immediately
+get_data(svy)$x  # numeric vector — already materialized
 ```
 
-## Steps en paneles rotativos
+**Caveat:** Even with immediate execution, a `Step` object is still created with `bake = FALSE` and appended. This can cause double-execution if `bake_steps()` is called later. Prefer lazy mode.
 
-Con `RotativePanelSurvey`, los steps pueden apuntar a un nivel especifico:
+## Copy Semantics
+
+Controlled by `options(use_copy)`:
+
+- `TRUE` (default): `svy$shallow_clone()` is called before mutations. Safe but allocates memory.
+- `FALSE`: Mutations happen in-place on the original `data.table`. Faster, but the original survey is modified.
+
+```r
+options(use_copy = FALSE)
+svy |> step_compute(x = a + b) |> bake_steps()
+# svy$data is modified in-place — no copy created
+```
+
+## Panel and Pool Dispatch
+
+### RotativePanelSurvey
+
+Steps target a specific level:
 
 ```r
 panel |> step_compute(x = a + b, .level = "implantation")
 panel |> step_compute(x = a + b, .level = "follow_up")
 ```
 
-## Steps en PoolSurvey
+Without `.level`, the step applies to all waves.
 
-Los steps se aplican a cada survey dentro del pool:
+### PoolSurvey
+
+Steps propagate to every survey in the nested hierarchy:
 
 ```r
 pool |> step_compute(x = a + b) |> bake_steps()
-# Aplica a todos los surveys del pool
+# Equivalent to applying step_compute + bake_steps to each survey in the pool
 ```
 
-## Pipeline completo tipico
+## Step Serialization
 
-```r
-svy <- load_survey("ech_2023.sav") |>
-  step_rename(
-    departamento = dpto,
-    ingreso = ht11,
-    personas = d26,
-    edad = e27
-  ) |>
-  step_compute(
-    ingreso_pc = ingreso / personas,
-    menor_edad = as.integer(edad < 18)
-  ) |>
-  step_recode(
-    pobre = ifelse(ingreso_pc < 15000, 1, 0),
-    tramo = cut(edad, breaks = c(0,18,30,60,Inf), labels = c("menor","joven","adulto","mayor"))
-  ) |>
-  step_remove(ht11, d26, e27) |>  # Limpiar variables originales
-  bake_steps()
+Steps are serialized to JSON via `deparse()` of the captured `call`:
+
+```json
+{
+  "type": "compute",
+  "call": "step_compute(svy, income_pc = ht11/d26)"
+}
 ```
+
+When loading from JSON, `parse(text = call_string)` reconstructs the call object. A warning is emitted when this fallback is used (since v0.0.7).

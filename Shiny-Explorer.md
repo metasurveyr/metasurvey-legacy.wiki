@@ -1,78 +1,89 @@
 # Shiny Explorer
 
-metasurvey incluye una app Shiny interactiva para explorar recetas y workflows publicados.
+`explore_recipes()` launches a bslib-based Shiny app for interactively browsing published recipes and workflows. Located in `inst/shiny/`.
 
-## Lanzar
+## Launch
 
 ```r
 explore_recipes()
-# Abre la app en el browser
+# Opens browser to the app
 ```
 
-## Modulos
+Requires `shiny`, `bslib`, `bsicons`, `htmltools` (all in Suggests).
 
-### Explorar Recetas
+## Module Architecture
 
-- **Busqueda** por nombre/descripcion (con debounce de 300ms)
-- **Filtros**: tipo de encuesta (ECH, EAII, EPH, EAI), categoria (labor, income, education, health, demographics, housing), certificacion (official, reviewed, community)
-- **Galeria** de cards con: nombre, autor, descripcion, descargas, certificacion
-- **Modal de detalle**: variables de entrada/salida, visualizacion del pipeline, snippet de codigo R
+```
+app.R (158 LOC)
+  ├── mod_explore.R      — Recipe search, filter, gallery grid, detail modal
+  ├── mod_explore_workflows.R — Workflow gallery, timeline, recipe cross-refs
+  ├── mod_auth.R         — Login/register forms, JWT handling
+  ├── mod_profile.R      — User profile, token generation, admin panel
+  ├── ui_components.R    — Shared UI builders (cards, forms, CSS) — 75KB
+  └── api_utils.R        — API integration layer — 32KB
+```
 
-### Explorar Workflows
+### mod_explore (Recipe Browser)
 
-- **Timeline** de estimaciones
-- **Cross-reference** a recetas usadas
-- **Contadores** de descargas
+- **Search:** Text input with `debounce(300)` on the reactive to reduce excessive API calls
+- **Filters:** Survey type (ECH, EAII, EPH, EAI), category (labor, income, education, health, demographics, housing), certification level (official, reviewed, community)
+- **Gallery:** Card grid showing name, author, description, download count, certification badge
+- **Detail modal:** Variable inputs/outputs, pipeline step visualization, R code snippet
 
-### Autenticacion
-
-- Registro (nombre, email, password, tipo de cuenta)
-- Login con email/password
-- JWT token handling automatico
-
-### Perfil de Usuario
-
-- Informacion personal (nombre, email, institucion, nivel de confianza)
-- "Mis Recetas" — recetas publicadas por el usuario
-- Generacion de tokens API para acceso programatico
-- Panel de admin (para revision de recetas pendientes)
-
-## Codigo generado
-
-Cuando se ve el detalle de una receta, la app genera un snippet de codigo R listo para copiar:
+Generated code snippet example:
 
 ```r
 library(metasurvey)
 
 svy <- survey_empty(type = "ech", edition = "2023") %>%
-  set_data(mis_datos)
+  set_data(my_data)
 
-receta <- api_get_recipe("recipe_id_123")
+recipe <- api_get_recipe("recipe_id")
 
 svy <- svy %>%
-  add_recipe(receta) %>%
+  add_recipe(recipe) %>%
   bake_recipes()
 ```
 
-## Navegacion cruzada
+### mod_explore_workflows (Workflow Browser)
 
-- Desde una receta se puede navegar a los workflows que la usan
-- Desde un workflow se puede navegar a las recetas que lo componen
+- Timeline view of estimations
+- Cross-references to source recipes
+- Download counts and certification badges
 
-## Diseno UI
+### mod_auth (Authentication)
 
-- Bootstrap 5 (bslib) con tema indigo
-- Navbar oscura
-- Layout flex (CSS `.search-row`)
-- Iconos via bsicons
-- Estilo minimalista
+- Registration form: name, email, password, account type, institution
+- Login form: email + password
+- Stores JWT token in reactive values, shared across modules
 
-## Docker
+### mod_profile (User Profile)
 
-La app se puede desplegar con Docker:
+- Display: name, email, institution, trust level
+- "My Recipes" list
+- API token generation for programmatic access
+- Admin panel: pending recipe review queue
+
+## Cross-Navigation
+
+Reactive values `pending_recipe_id` and `pending_workflow_id` enable:
+- Recipe card → linked workflows tab
+- Workflow card → source recipe detail
+
+## UI Stack
+
+- **Framework:** Bootstrap 5 via `bslib`
+- **Theme:** Indigo primary, dark navbar
+- **Layout:** CSS flex (`.search-row`), not Bootstrap grid columns
+- **Icons:** `bsicons`
+- **Design principle:** Minimal, data-focused, no decorative elements
+
+## Deployment
 
 ```bash
-# Desde inst/shiny/
-docker build -t metasurvey-shiny .
-docker run -p 3838:3838 metasurvey-shiny
+# Docker
+docker build -t metasurvey-explorer inst/shiny/
+docker run -p 3838:3838 metasurvey-explorer
 ```
+
+The app connects to the REST API (configured via `METASURVEY_API_URL`) for data fetching.

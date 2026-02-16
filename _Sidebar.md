@@ -2,22 +2,22 @@
 
 ---
 
-**Guias**
+**Guides**
 - [Home](Home)
 - [Quick Start](Quick-Start)
-- [Arquitectura](Architecture)
+- [Architecture](Architecture)
 
-**Pipeline**
+**Core**
 - [Step Pipeline](Step-Pipeline)
-- [Recetas](Recipe-System)
-- [Workflows](Workflow-System)
+- [Recipe System](Recipe-System)
+- [Workflow System](Workflow-System)
 
-**Avanzado**
-- [Disenos Complejos](Complex-Designs)
-- [API REST](API-Reference)
+**Advanced**
+- [Complex Designs](Complex-Designs)
+- [API Reference](API-Reference)
 - [Shiny Explorer](Shiny-Explorer)
 
-**Proyecto**
+**Project**
 - [Roadmap](Roadmap)
 - [FAQ](FAQ)
 - [Contributing](Contributing)

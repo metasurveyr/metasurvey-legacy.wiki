@@ -1,172 +1,203 @@
-# Disenos Complejos
+# Complex Designs
 
-metasurvey soporta diseños muestrales complejos: estratificacion, clusters (PSU), pesos replicados (bootstrap), paneles rotativos y pooling de multiples encuestas.
+metasurvey supports stratified multistage designs, bootstrap replicate weights, rotating panels, and pooled multi-survey estimation.
 
-## Diseño basico con PSU
+## Sampling Design Construction
+
+Designs are lazy-initialized. `Survey$new()` does **not** call `survey::svydesign()`. The design is materialized on first access via `design_active` or when `workflow()` needs it.
+
+### Simple Random Sampling
 
 ```r
 svy <- Survey$new(
   data = dt,
-  edition = "2023",
-  type = "ech",
-  psu = ~cluster_id,  # Variable de PSU
+  edition = "2023", type = "ech",
+  psu = NULL,                    # NULL → ~1 (SRS)
   engine = "data.table",
   weight = add_weight(annual = "peso")
 )
-
-# El diseno se construye lazy (on-demand)
-# Se materializa al llamar workflow() o acceder a design_active
 ```
 
-## Pesos replicados (bootstrap)
-
-Para encuestas con pesos replicados (como la ECH de Uruguay):
+### Clustered Design with PSU
 
 ```r
 svy <- Survey$new(
   data = dt,
-  edition = "2023",
-  type = "ech",
+  edition = "2023", type = "ech",
+  psu = ~cluster_id,             # formula specifying PSU variable
+  engine = "data.table",
+  weight = add_weight(annual = "peso")
+)
+```
+
+Internally this produces: `survey::svydesign(ids = ~cluster_id, weights = ~peso, data = dt)`
+
+### Design Inspection
+
+```r
+cat_design(svy)       # prints design summary
+cat_design_type(svy)  # "svydesign" or "svrepdesign"
+```
+
+## Replicate Weights (Bootstrap)
+
+For surveys distributed with bootstrap replicate weight columns (common in Latin American household surveys):
+
+```r
+svy <- Survey$new(
+  data = dt,
+  edition = "2023", type = "ech",
   engine = "data.table",
   weight = add_weight(annual = "pesoano")
 )
 
-# Agregar pesos replicados
 svy <- add_replicate(
   svy,
-  type = "annual",
-  repweights = "w_rep_[0-9]+",  # Patron regex para columnas de pesos
+  type = "annual",                # which estimation type gets replicate weights
+  repweights = "w_rep_[0-9]+",   # regex matching replicate weight columns
   rscales = 1,
   scale = 1,
-  type_rep = "bootstrap"
+  type_rep = "bootstrap"          # passed to survey::svrepdesign as type
 )
+```
 
-# El diseno ahora usa svrepdesign en vez de svydesign
-cat_design(svy)
-#> Type: svrepdesign (bootstrap)
-#> Weights: pesoano
-#> Replicates: 100
+This creates a `survey::svrepdesign` instead of `svydesign` for the `"annual"` estimation type. The replicate weights are identified by regex pattern matching against column names.
+
+**Supported replicate types:** `"bootstrap"`, `"JK1"`, `"JKn"`, `"BRR"`, `"Fay"` — anything accepted by `survey::svrepdesign(type = ...)`.
+
+## Weight Specification
+
+`add_weight()` maps estimation types to weight column names:
+
+```r
+w <- add_weight(
+  annual = "pesoano",
+  monthly = "pesomes",
+  quarterly = "pesotri"
+)
+```
+
+`resolve_weight_spec()` resolves the correct weight for a given estimation type:
+
+```r
+resolve_weight_spec(svy, "annual")
+#> "pesoano"
 ```
 
 ## RotativePanelSurvey
 
-Para encuestas con panel rotativo (cada mes se renueva una parte de la muestra):
+Models rotating panel designs where a fraction of the sample is replaced each period.
+
+### Construction
 
 ```r
-# Crear survey de implantacion
+# Implantation (base sample)
 impl <- Survey$new(
-  data = datos_mes1,
-  edition = "2023M01",
-  type = "ech",
+  data = wave1_data,
+  edition = "2023M01", type = "ech",
+  engine = "data.table",
+  weight = add_weight(monthly = "pesomes")
+)
+impl$periodicity <- "monthly"
+
+# Follow-up waves
+fu1 <- Survey$new(
+  data = wave2_data,
+  edition = "2023M02", type = "ech",
   engine = "data.table",
   weight = add_weight(monthly = "pesomes")
 )
 
-# Crear seguimientos
-fu1 <- Survey$new(
-  data = datos_mes2, edition = "2023M02",
-  type = "ech", engine = "data.table",
-  weight = add_weight(monthly = "pesomes")
-)
-
-# Construir panel
 panel <- RotativePanelSurvey$new(
   implantation = impl,
   follow_up = list(fu1),
   type = "ech",
-  default_engine = "data.table"
+  default_engine = "data.table",
+  steps = list(),
+  recipes = list(),
+  workflows = list(),
+  design = NULL
 )
+```
 
-# Steps por nivel
-panel |>
-  step_compute(x = a + b, .level = "implantation") |>
-  step_compute(x = a + b, .level = "follow_up") |>
-  bake_steps()
+### Level-Targeted Steps
 
-# Acceder a datos
-get_implantation(panel)
-get_follow_up(panel)
+```r
+# Apply only to implantation
+panel |> step_compute(x = a + b, .level = "implantation")
+
+# Apply only to follow-ups
+panel |> step_compute(x = a + b, .level = "follow_up")
+
+# Apply to all (default)
+panel |> step_compute(x = a + b) |> bake_steps()
+```
+
+### Accessors
+
+```r
+get_implantation(panel)  # returns Survey
+get_follow_up(panel)     # returns list of Surveys
 ```
 
 ## PoolSurvey
 
-Agrupa multiples surveys por jerarquia temporal para analisis conjunto:
+Groups surveys by temporal hierarchy for pooled estimation.
+
+### Construction
 
 ```r
-# Crear surveys mensuales
-svys <- lapply(1:12, function(m) {
-  Survey$new(
-    data = datos_mes[[m]],
-    edition = paste0("2023M", sprintf("%02d", m)),
-    type = "ech",
-    engine = "data.table",
-    weight = add_weight(monthly = "pesomes", annual = "pesoano")
-  )
-})
-
-# Agrupar
+# Nested structure: period → group → surveys
 pool <- PoolSurvey$new(list(
   annual = list(
-    "2023" = svys
+    "2023" = list(svy_jan, svy_feb, svy_mar, ..., svy_dec),
+    "2024" = list(svy_jan_24, svy_feb_24, ...)
   )
 ))
+```
 
-# Steps se aplican a todos
+### Operations
+
+```r
+# Steps propagate to all contained surveys
 pool |>
-  step_compute(ingreso_pc = ingreso / personas) |>
+  step_compute(income_pc = income / persons) |>
   bake_steps()
 
-# Extraer surveys individuales
+# Extract individual surveys
 surveys <- extract_surveys(pool)
 
-# Workflow sobre el pool
-workflow(pool, svymean(~ingreso_pc), estimation_type = "annual")
+# Workflow uses pooled methodology
+workflow(pool, svymean(~income_pc), estimation_type = "annual")
 ```
 
-## Cargar surveys desde archivos
+## Time Pattern Detection
+
+metasurvey auto-detects periodicity from edition strings:
 
 ```r
-# Survey simple
-svy <- load_survey(
-  path = "ech_2023.sav",
-  type = "ech",
-  edition = "2023"
-)
+extract_time_pattern("2023")       # list(type = "annual", year = 2023)
+extract_time_pattern("2023T1")     # list(type = "quarterly", year = 2023, quarter = 1)
+extract_time_pattern("2023M01")    # list(type = "monthly", year = 2023, month = 1)
+extract_time_pattern("2019_2021")  # list(type = "multiannual", years = c(2019, 2021))
 
-# Panel desde multiples archivos
-panel <- load_panel_survey(
-  path = "datos/",
-  type = "ech",
-  pattern = "ech_2023_*.sav"
-)
+validate_time_pattern("2023")      # TRUE
+validate_time_pattern("invalid")   # FALSE
 ```
 
-## Diagnostico del diseno
+`group_dates()` groups edition strings by period for PoolSurvey construction.
+
+## Data Loading
 
 ```r
-# Ver tipo de diseno
-cat_design(svy)
-cat_design_type(svy)
+# Single survey from file
+svy <- load_survey(path = "ech_2023.sav", type = "ech", edition = "2023")
 
-# Metadatos
-get_metadata(svy)
-#> $type: "ech"
-#> $edition: "2023"
-#> $periodicity: "annual"
-#> $engine: "data.table"
-#> $n_obs: 120450
-#> $n_vars: 85
+# Panel from directory pattern
+panel <- load_panel_survey(path = "data/", type = "ech", pattern = "ech_2023_*.sav")
+
+# Built-in example
+svy <- load_survey_example()
 ```
 
-## Patrones temporales
-
-metasurvey detecta automaticamente la periodicidad de las ediciones:
-
-```r
-extract_time_pattern("2023")      # annual
-extract_time_pattern("2023T1")    # quarterly
-extract_time_pattern("2023M01")   # monthly
-extract_time_pattern("2019_2021") # multianual
-
-validate_time_pattern("2023")     # TRUE
-```
+`load_survey()` supports formats via `haven` (.sav, .dta), `foreign` (.dbf), `openxlsx` (.xlsx), `archive` (.zip), and `rio` as fallback.

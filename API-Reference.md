@@ -1,150 +1,142 @@
-# API REST
+# API Reference
 
-metasurvey incluye un API REST (Plumber) con autenticacion JWT para publicar y descubrir recetas y workflows.
+metasurvey ships a self-hosted REST API (Plumber) with JWT authentication for remote recipe and workflow publishing. The API client (`R/api_client.R`, 618 LOC) provides R wrappers for all endpoints.
 
-## Configuracion
+## Configuration
 
 ```r
-# URL por defecto (produccion)
 configure_api(url = "https://metasurvey-api-production.up.railway.app")
-
-# O via variable de entorno
-# METASURVEY_API_URL=https://mi-servidor.com
 ```
 
-## Autenticacion
+Or via environment variable: `METASURVEY_API_URL`
 
-### Registrar cuenta
+## Authentication
+
+JWT-based. Tokens are stored in R `options()` only (never in environment variables, as of v0.0.7).
+
+### Register
 
 ```r
 api_register(
   name = "Juan Perez",
   email = "juan@example.com",
-  password = "mi_password_seguro",  # 8-128 caracteres
-  account_type = "individual",      # o "institutional_member", "institution"
-  institution = "IECON"             # opcional
+  password = "secure_password",      # 8–128 characters enforced
+  account_type = "individual",       # "individual" | "institutional_member" | "institution"
+  institution = "IECON"              # optional
 )
 ```
 
 ### Login / Logout
 
 ```r
-api_login("juan@example.com", "mi_password_seguro")
-
-# El token JWT se almacena en options (NO en env vars)
-# Se refresca automaticamente si esta por expirar
-
-api_me()
-#> $name: "Juan Perez"
-#> $email: "juan@example.com"
-#> $account_type: "individual"
-
-api_logout()
+api_login("juan@example.com", "secure_password")
+api_me()       # returns user profile
+api_logout()   # clears stored token
 ```
 
-### Refresh de token
+### Token Lifecycle
+
+- `api_login()` stores JWT in `options("metasurvey.api_token")`
+- `token_expires_soon()` checks the `exp` claim with a margin; returns `TRUE` on `NULL`/malformed/missing `exp`
+- `api_refresh_token()` is called automatically by `api_request()` when needed
+- Tokens are **never** written to `Sys.setenv()`
+
+## Endpoints
+
+### Recipes
+
+| Method | Endpoint | R Function | Description |
+|--------|----------|------------|-------------|
+| GET | `/recipes` | `api_list_recipes()` | List/filter recipes |
+| GET | `/recipes/:id` | `api_get_recipe()` | Fetch single recipe |
+| POST | `/recipes` | `api_publish_recipe()` | Publish new recipe |
+| PUT | `/recipes/:id` | `api_publish_recipe()` | Update existing recipe |
+
+Query parameters for listing: `survey_type`, `category`, `certification`
+
+### Workflows
+
+| Method | Endpoint | R Function | Description |
+|--------|----------|------------|-------------|
+| GET | `/workflows` | `api_list_workflows()` | List/filter workflows |
+| GET | `/workflows/:id` | `api_get_workflow()` | Fetch single workflow |
+| POST | `/workflows` | `api_publish_workflow()` | Publish new workflow |
+
+Query parameters: `survey_type`, `recipe_id`, `certification`
+
+### Authentication
+
+| Method | Endpoint | R Function | Description |
+|--------|----------|------------|-------------|
+| POST | `/auth/register` | `api_register()` | Create account |
+| POST | `/auth/login` | `api_login()` | Get JWT token |
+| POST | `/auth/refresh` | `api_refresh_token()` | Refresh JWT |
+| GET | `/auth/me` | `api_me()` | Current user profile |
+
+### ANDA Integration
+
+| Method | Endpoint | R Function | Description |
+|--------|----------|------------|-------------|
+| GET | `/anda/variables/:catalog_id` | `api_get_anda_variables()` | INE Uruguay variable metadata |
+
+## Security Model
+
+| Measure | Implementation |
+|---------|---------------|
+| Token storage | R `options()` only, not `Sys.setenv()` |
+| Token expiry | `TRUE` on `NULL`/malformed `exp` → forces refresh |
+| Error messages | Sanitized to 200 char max |
+| ID validation | Alphanumeric whitelist via `validate_api_id()` |
+| Password policy | 8–128 characters |
+| Request timeout | 15 seconds |
+
+## Internal Architecture
 
 ```r
-api_refresh_token()
-# Se ejecuta automaticamente cuando el token esta por expirar
+api_request(method, path, body = NULL)
 ```
 
-## Recetas
+Central dispatcher that:
+1. Resolves URL via `api_url()`
+2. Attaches JWT header via `api_token()`
+3. Auto-refreshes token if `token_expires_soon()` returns `TRUE`
+4. Executes `httr::GET` or `httr::POST`
+5. Parses JSON response
+6. Sanitizes error messages on non-2xx status
 
-### Publicar
+## Server Deployment
 
-```r
-api_publish_recipe(mi_receta)
-```
-
-### Listar y buscar
-
-```r
-# Listar todas
-api_list_recipes()
-
-# Filtrar
-api_list_recipes(
-  survey_type = "ech",
-  category = "income",
-  certification = "official"
-)
-
-# Descargar una receta
-receta <- api_get_recipe("recipe_id_123")
-```
-
-## Workflows
-
-### Publicar
-
-```r
-api_publish_workflow(mi_workflow)
-```
-
-### Listar y buscar
-
-```r
-api_list_workflows()
-
-api_list_workflows(
-  survey_type = "ech",
-  recipe_id = "recipe_id_123",
-  certification = "reviewed"
-)
-
-wf <- api_get_workflow("workflow_id_456")
-```
-
-## ANDA (Metadata INE Uruguay)
-
-```r
-# Variables de una encuesta
-vars <- anda_variables(catalog_id = 767)  # ECH 2024
-
-# Descargar microdatos
-anda_download_microdata(catalog_id = 767, dest = "ech_2024.sav")
-
-# Via API
-api_get_anda_variables(catalog_id = 767)
-```
-
-## Endpoints del servidor
-
-El API Plumber (`inst/api/plumber.R`) expone:
-
-| Metodo | Endpoint | Descripcion |
-|--------|----------|-------------|
-| POST | `/auth/register` | Registrar usuario |
-| POST | `/auth/login` | Login (retorna JWT) |
-| POST | `/auth/refresh` | Refresh token |
-| GET | `/auth/me` | Info del usuario logueado |
-| GET | `/recipes` | Listar recetas (con filtros query params) |
-| GET | `/recipes/:id` | Detalle de receta |
-| POST | `/recipes` | Publicar receta |
-| PUT | `/recipes/:id` | Actualizar receta |
-| GET | `/workflows` | Listar workflows |
-| GET | `/workflows/:id` | Detalle de workflow |
-| POST | `/workflows` | Publicar workflow |
-| GET | `/anda/variables/:catalog_id` | Variables ANDA |
-
-## Seguridad
-
-- Tokens JWT almacenados solo en R options (no en variables de entorno)
-- `token_expires_soon()` fuerza refresh si el claim `exp` es NULL o malformed
-- Mensajes de error sanitizados (max 200 caracteres)
-- IDs validados con whitelist alfanumerica
-- Passwords: 8-128 caracteres
-- Timeout: 15 segundos por request
-
-## Despliegue
-
-El API puede desplegarse con Docker:
+The Plumber API is in `inst/api/plumber.R` with Docker support:
 
 ```bash
-# Desde inst/api/
-docker build -t metasurvey-api .
-docker run -p 8080:8080 metasurvey-api
+docker build -t metasurvey-api inst/api/
+docker run -p 8080:8080 \
+  -e MONGODB_URI="mongodb://..." \
+  -e JWT_SECRET="..." \
+  metasurvey-api
 ```
 
-Backend de datos: MongoDB (configurable via variables de entorno).
+Backend: MongoDB for recipe/workflow storage. Deployed on Railway (production).
+
+## ANDA5 Catalog (Direct Client)
+
+Independent of the REST API, metasurvey includes direct functions for INE Uruguay's ANDA5 catalog:
+
+```r
+# Search catalog
+anda_catalog_search("ECH")
+
+# List editions
+anda_list_editions("ECH")
+
+# Fetch DDI XML metadata
+anda_fetch_ddi(catalog_id = 767)
+
+# Parse variable definitions
+vars <- anda_variables(catalog_id = 767)
+
+# Download microdata
+anda_download_microdata(catalog_id = 767, dest = "ech_2024.sav")
+```
+
+These functions hit `https://www4.ine.gub.uy/Anda5/` directly with `httr::GET` (SSL verification disabled for the INE endpoint, `httr::config(ssl_verifypeer = FALSE)`).

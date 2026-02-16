@@ -1,62 +1,73 @@
 # metasurvey
 
-Paquete de R para procesamiento reproducible de encuestas usando metaprogramming. Envuelve el paquete `survey` con clases R6, pipelines reproducibles (steps/recipes/workflows) y soporte para diseños complejos como paneles rotativos con pesos replicados.
+An R package for reproducible survey data processing using metaprogramming. Wraps the `survey` package with R6 classes, lazy-evaluated transformation pipelines (steps → recipes → workflows), and infrastructure for publishing and discovering reusable survey processing pipelines.
 
-## Instalacion
+## Installation
 
 ```r
-# Desde GitHub
 remotes::install_github("metasurveyr/metasurvey")
 ```
 
-## Ejemplo rapido
+**Runtime dependencies:** `data.table` (≥1.14.2), `survey` (≥4.2.1), `R6`, `httr`, `jose`, `jsonlite`, `glue`, `crayon`, `bit64`, `lifecycle`, `methods`
+
+**R requirement:** ≥ 4.1
+
+## Core Concepts
+
+```
+Raw data ──► Survey$new() ──► step_*() ──► bake_steps() ──► workflow() ──► data.table
+                                 │                              │
+                            recipe()                    RecipeWorkflow
+                                 │                              │
+                         save/publish                   save/publish
+```
+
+1. **Survey** — R6 container: `data.table` + sampling design + metadata
+2. **Steps** — Lazy transformations: `compute`, `recode`, `rename`, `remove`, `join`
+3. **Recipes** — Serializable bundles of steps with provenance metadata
+4. **Workflows** — Captured `svymean`/`svytotal`/`svyratio`/`svyby` calls with results
+
+## Minimal Example
 
 ```r
 library(metasurvey)
 
-# Crear un Survey
 svy <- Survey$new(
   data = data.table::fread("ech_2023.csv"),
-  edition = "2023",
-  type = "ech",
+  edition = "2023", type = "ech",
   engine = "data.table",
   weight = add_weight(annual = "pesoano")
 )
 
-# Pipeline de transformaciones (lazy por defecto)
 svy <- svy |>
-  step_compute(ingreso_pc = ht11 / d26) |>
-  step_recode(pobre = ifelse(ingreso_pc < lp, 1, 0)) |>
-  step_remove(ht11) |>
+  step_compute(income_pc = ht11 / d26) |>
+  step_recode(poor = as.integer(income_pc < lp)) |>
   bake_steps()
 
-# Estimacion
-resultado <- workflow(
-  survey = list(svy),
-  svymean(~pobre, na.rm = TRUE),
-  estimation_type = "annual"
-)
+workflow(list(svy), svymean(~poor, na.rm = TRUE), estimation_type = "annual")
+#>   stat  value      se     cv estimation_type survey_edition
+#> 1: poor 0.1234  0.0056  0.045         annual           2023
 ```
 
-## Contenido de la Wiki
+## Wiki Contents
 
-| Pagina | Descripcion |
-|--------|-------------|
-| [Arquitectura](Architecture) | Estructura del paquete, clases R6, diagrama de componentes |
-| [Quick Start](Quick-Start) | Guia paso a paso para empezar |
-| [Step Pipeline](Step-Pipeline) | step_compute, step_recode, step_rename, step_remove, step_join |
-| [Recetas](Recipe-System) | Sistema de recetas: crear, guardar, publicar, descubrir |
-| [Workflows](Workflow-System) | Estimaciones estadisticas con svymean/svytotal/svyratio |
-| [Disenos Complejos](Complex-Designs) | Paneles rotativos, pesos replicados, PoolSurvey |
-| [API REST](API-Reference) | Endpoints, autenticacion JWT, publicacion |
-| [Shiny Explorer](Shiny-Explorer) | App interactiva para explorar recetas y workflows |
-| [Roadmap](Roadmap) | Features planificadas y discusiones abiertas |
-| [FAQ](FAQ) | Preguntas frecuentes y gotchas conocidos |
-| [Contributing](Contributing) | Como contribuir al paquete |
+| Page | Description |
+|------|-------------|
+| [Architecture](Architecture) | R6 class hierarchy, data flow, lazy evaluation internals |
+| [Quick Start](Quick-Start) | End-to-end tutorial: load → transform → estimate → publish |
+| [Step Pipeline](Step-Pipeline) | `step_compute`, `step_recode`, `step_rename`, `step_remove`, `step_join` |
+| [Recipe System](Recipe-System) | Recipe lifecycle: create, validate, serialize, registry, API |
+| [Workflow System](Workflow-System) | `workflow()`, estimation types, auto-capture, reproducibility |
+| [Complex Designs](Complex-Designs) | `svrepdesign`, rotating panels, `PoolSurvey`, weight specs |
+| [API Reference](API-Reference) | REST endpoints, JWT auth, CRUD operations, security model |
+| [Shiny Explorer](Shiny-Explorer) | Interactive recipe/workflow browser architecture |
+| [Roadmap](Roadmap) | Planned features with links to GitHub Discussions |
+| [FAQ](FAQ) | Common pitfalls, error resolution, performance tips |
+| [Contributing](Contributing) | Dev setup, conventions, how to extend the package |
 
 ## Links
 
-- [Documentacion pkgdown](https://metasurveyr.github.io/metasurvey)
+- [pkgdown site](https://metasurveyr.github.io/metasurvey)
 - [GitHub](https://github.com/metasurveyr/metasurvey)
 - [Issues](https://github.com/metasurveyr/metasurvey/issues)
 - [Discussions](https://github.com/orgs/metasurveyr/discussions)

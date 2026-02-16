@@ -1,6 +1,6 @@
 # Contributing
 
-## Setup de desarrollo
+## Development Setup
 
 ```bash
 git clone https://github.com/metasurveyr/metasurvey.git
@@ -8,110 +8,129 @@ cd metasurvey
 ```
 
 ```r
-# Instalar dependencias
 remotes::install_deps(dependencies = TRUE)
-
-# Verificar que todo funciona
-devtools::test()
-devtools::check()
+devtools::test()    # 870+ tests, 0 failures expected
+devtools::check()   # 0 errors, 0 warnings, 0 notes expected
 ```
 
-## Estructura del proyecto
+## Project Structure
 
 ```
 R/
-  survey.R          # Survey, PoolSurvey (clases R6 principales)
-  PanelSurvey.R     # RotativePanelSurvey
-  steps.R           # step_compute/recode/rename/remove/join + bake_steps
-  Step.R            # Step R6 class
-  Recipes.R         # Recipe R6 class + recipe()/save_recipe/read_recipe
-  RecipeWorkflow.R  # RecipeWorkflow R6 class
-  RecipeRegistry.R  # Registry con backend JSON
-  RecipeAPI.R       # RecipeBackend (JSON/MongoDB)
-  WorkflowRegistry.R # WorkflowRegistry
-  WorkflowBackend.R # WorkflowBackend
-  recipe_tidy_api.R # Wrappers funcionales para recetas
-  workflow_tidy_api.R # Wrappers funcionales para workflows
-  workflow.R        # workflow() - estimaciones
-  api_client.R      # API REST client (JWT)
-  anda.R            # Integracion ANDA5/INE Uruguay
-  load_survey.R     # Carga de archivos
-  set_engine.R      # Configuracion de engine
-  utils.R           # Utilidades
-  meta.R            # Opciones globales (.onLoad)
-  run_app.R         # explore_recipes() launcher
+  survey.R            # Survey + PoolSurvey R6 classes (1,148 LOC)
+  PanelSurvey.R       # RotativePanelSurvey R6 (544 LOC)
+  steps.R             # step_compute/recode/rename/remove/join + bake_steps (1,674 LOC)
+  Step.R              # Step R6 class (270 LOC)
+  Recipes.R           # Recipe R6 + recipe()/save_recipe/read_recipe (1,063 LOC)
+  RecipeWorkflow.R    # RecipeWorkflow R6 (411 LOC)
+  RecipeRegistry.R    # In-memory registry with JSON backend
+  RecipeAPI.R         # RecipeBackend (JSON/MongoDB)
+  WorkflowRegistry.R  # WorkflowRegistry
+  WorkflowBackend.R   # WorkflowBackend
+  recipe_tidy_api.R   # Functional wrappers: recipe_user(), recipe_category(), etc.
+  workflow_tidy_api.R  # Functional wrappers: search_workflows(), etc.
+  workflow.R          # workflow() — estimation dispatcher
+  api_client.R        # REST client with JWT (618 LOC)
+  anda.R              # ANDA5/INE Uruguay DDI integration
+  load_survey.R       # File I/O (sav, dta, csv, xlsx, zip)
+  set_engine.R        # Engine configuration
+  utils.R             # Internal utilities
+  meta.R              # .onLoad() — global options
+  run_app.R           # explore_recipes() Shiny launcher
 
 inst/
-  shiny/            # App Shiny (explorer)
-  api/              # API Plumber
+  shiny/              # Shiny explorer app (bslib)
+  api/                # Plumber REST API + Dockerfile
 
-tests/
-  testthat/
-    helper-survey.R # Helpers: make_test_survey(), make_test_panel()
-    test-*.R        # 45+ archivos de tests
+tests/testthat/
+  helper-survey.R     # Test factories: make_test_survey(), make_test_panel()
+  test-*.R            # 45+ test files
 ```
 
-## Convenciones
+## Code Conventions
 
-### Codigo
+### Metaprogramming
 
-- **NO usar rlang** — toda metaprogramacion usa base R (`substitute`, `eval`, `match.call`, etc.)
-- data.table como engine unico (por ahora)
-- R6 para clases con estado
-- Funciones exportadas con API tidy (pipe-friendly)
-- `vapply()` en vez de `sapply()` para type safety
+**rlang is prohibited.** All NSE uses base R:
 
-### Tests
+```r
+# Capture expressions
+.dots <- substitute(...)
 
-- testthat edition 3
-- Helpers: `make_test_survey(n)`, `make_test_data(n)`, `make_test_panel()`
-- Tests de integracion con archivos: `skip_on_cran()` + `skip_if_not(file.exists(...))`
-- Naming: `test-{topic}.R`
+# Evaluate in data.table context
+.data[, (names(.exprs)) := .exprs]
 
-### Documentacion
+# Serialize
+deparse(call_obj)
 
-- roxygen2 con markdown habilitado
-- Todos los exports tienen `@return` y `@examples`
-- Vignettes bilingues (ingles + espanol)
-
-## Workflow de desarrollo
-
-```bash
-# Branch de feature
-git checkout -b feature/mi-feature
-
-# Desarrollo...
-
-# Tests
-Rscript -e 'devtools::test()'
-
-# Check
-Rscript -e 'devtools::check()'
-
-# Documentar
-Rscript -e 'devtools::document()'
-
-# PR contra main
+# Deserialize
+parse(text = call_string)
 ```
 
-## Como agregar un nuevo step
+### data.table
 
-1. Agregar funcion interna en `R/steps.R` (ver `compute()` como ejemplo)
-2. Agregar funcion exportada `step_nuevo()` en `R/steps.R`
-3. Agregar `"nuevo"` al whitelist en `R/Step.R`
-4. Agregar manejo en `bake_step()` (switch case)
-5. Tests en `tests/testthat/test-steps-basic.R`
-6. Documentar con roxygen2
+- Use `:=` for in-place column creation/modification
+- Use `merge.data.table()` explicitly (not `base::merge()`)
+- Use `set_data()` instead of direct `$data` assignment
+- `copy()` only when `use_copy = TRUE`
 
-## Como agregar un nuevo backend
+### Type Safety
 
-1. Crear clase en `R/NuevoBackend.R` siguiendo la interfaz de `RecipeBackend`
-2. Metodos requeridos: `save()`, `load()`, `delete()`, `list_all()`, `search()`, `filter()`
-3. Registrar en `set_backend()` / `set_workflow_backend()`
-4. Tests correspondientes
+- `vapply()` over `sapply()` everywhere (enforced since v0.0.7)
+- `is(x, "ClassName")` for type checks (from `methods`)
 
-## Reportar bugs
+### R6 Classes
 
-- [Issues](https://github.com/metasurveyr/metasurvey/issues)
-- Incluir: version de metasurvey, version de R, reprex minimo
-- Para features: abrir [Discussion](https://github.com/orgs/metasurveyr/discussions) en categoria "Ideas"
+- Public fields for data access
+- Private fields prefixed with `.` (e.g., `private$.recipes`)
+- Active bindings for computed properties (e.g., `design_active`)
+
+## Testing Conventions
+
+- **Framework:** testthat edition 3
+- **Helpers:** `make_test_survey(n)`, `make_test_data(n)`, `make_test_panel()` in `helper-survey.R`
+- **Naming:** `test-{topic}.R` (e.g., `test-steps-basic.R`, `test-recipe.R`, `test-workflow.R`)
+- **Lazy mode:** All step tests assume `lazy_processing = TRUE` (default)
+- **Integration tests:** Use `skip_on_cran()` + `skip_if_not(file.exists(...))` for file-dependent tests
+- **Coverage:** 80%+ overall. Uncoverable: API functions requiring MongoDB (~36%), panel file loader (~42%)
+
+### Test Factory
+
+```r
+make_test_survey(n = 10)
+# Returns Survey with columns: id, x, y, age, income, region, status, group, w
+# edition = "2023", type = "ech", weight = add_weight(annual = "w")
+
+make_test_panel()
+# Returns RotativePanelSurvey with implantation (n=20) + empty follow_up
+```
+
+## Adding a New Step Type
+
+1. **Internal function** in `R/steps.R` — implement the data transformation logic (see `compute()` as template)
+2. **Exported function** `step_newtype()` in `R/steps.R` — captures call, creates Step, dispatches to Survey/Panel/Pool
+3. **Whitelist** in `R/Step.R` — add `"newtype"` to the accepted types
+4. **bake_step()** — add case in the switch for the new type
+5. **Tests** in `tests/testthat/test-steps-basic.R` (Survey), `test-steps-panel.R` (Panel)
+6. **Documentation** — roxygen2 with `@export`, `@return`, `@examples`
+7. **Update `bake_steps_survey()`** if the step requires special handling
+
+## Adding a New Backend
+
+1. Create `R/NewBackend.R` implementing the `RecipeBackend` interface
+2. Required methods: `save()`, `load()`, `delete()`, `list_all()`, `search()`, `filter()`
+3. Register in `set_backend()` dispatcher
+4. Mirror for workflows: implement `WorkflowBackend` interface, register in `set_workflow_backend()`
+5. Tests with mock data
+
+## Git Workflow
+
+- `main` — release branch, target for PRs
+- `develop` — active development
+- Run `devtools::document()` after changing roxygen comments (regenerates NAMESPACE + man/)
+- R CMD check must pass with 0 errors, 0 warnings before merge
+
+## Reporting Issues
+
+- **Bugs:** [GitHub Issues](https://github.com/metasurveyr/metasurvey/issues) with: metasurvey version, R version, minimal reproducible example
+- **Feature proposals:** [GitHub Discussions](https://github.com/orgs/metasurveyr/discussions) in the "Ideas" category

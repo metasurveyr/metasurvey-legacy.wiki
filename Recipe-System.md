@@ -1,180 +1,183 @@
-# Sistema de Recetas
+# Recipe System
 
-Las recetas son la pieza central de metasurvey para reproducibilidad. Una receta empaqueta un pipeline de steps junto con metadata (autor, descripcion, categorias, certificacion) para que otros investigadores puedan descubrirla, descargarla y aplicarla a sus propios datos.
+A `Recipe` is an R6 object that bundles a sequence of step calls with provenance metadata (author, description, categories, certification level). Recipes are the unit of sharing and reproducibility in metasurvey.
 
-## Crear una receta
+## Lifecycle
+
+```
+recipe() ──► $validate(svy) ──► add_recipe(svy, r) ──► bake_recipes(svy)
+   │                                                         │
+   ├── save_recipe(r, path)                          steps applied to data
+   ├── publish_recipe(r)
+   └── api_publish_recipe(r)
+```
+
+## Creating a Recipe
 
 ```r
-svy <- Survey$new(
-  data = dt, edition = "2023", type = "ech",
-  engine = "data.table",
-  weight = add_weight(annual = "pesoano")
-)
-
-mi_receta <- recipe(
-  name = "pobreza_monetaria",
-  user = "juan_perez",
-  svy = svy,
-  description = "Calcula pobreza monetaria segun metodologia INE 2023",
-  step_compute(svy, ingreso_pc = ht11 / d26),
-  step_recode(svy, pobre = ifelse(ingreso_pc < lp, 1, 0)),
+r <- recipe(
+  name = "poverty_indicators",
+  user = "researcher_id",
+  svy = svy,                          # source survey (for type/edition metadata)
+  description = "Monetary poverty based on per-capita income",
+  step_compute(svy, income_pc = ht11 / d26),
+  step_recode(svy, poor = as.integer(income_pc < lp)),
   step_remove(svy, ht11, d26)
 )
 ```
 
-## Metadata de la receta
+The `...` arguments accept `step_*()` calls. These are captured as unevaluated expressions and stored in `r$steps`.
+
+Alternatively, convert existing steps from a survey:
 
 ```r
-# Agregar info del usuario
-mi_receta <- set_user_info(mi_receta,
-  recipe_user("Juan Perez", email = "juan@example.com",
-              affiliation = "IECON")
+svy <- svy |>
+  step_compute(income_pc = ht11 / d26) |>
+  step_recode(poor = as.integer(income_pc < lp))
+
+r <- steps_to_recipe(svy,
+  name = "poverty_indicators",
+  user = "researcher_id",
+  description = "Converted from existing pipeline"
+)
+```
+
+## Metadata Enrichment
+
+### User Info
+
+```r
+user <- recipe_user("Juan Perez",
+  email = "juan@iecon.edu.uy",
+  affiliation = "IECON"
 )
 
-# Agregar categorias
-mi_receta <- add_category(mi_receta,
-  recipe_category("income", "Indicadores de ingreso")
-)
-mi_receta <- add_category(mi_receta,
-  recipe_category("poverty", "Indicadores de pobreza",
-                  parent = "income")
-)
+# Institutional member
+inst <- recipe_user("IECON", type = "institution", verified = TRUE)
+member <- recipe_user("Juan", type = "institutional_member", institution = inst)
 
-# Certificar
-mi_receta <- certify_recipe(mi_receta,
+r <- set_user_info(r, user)
+```
+
+### Categories
+
+Hierarchical classification:
+
+```r
+r <- add_category(r, recipe_category("income", "Income indicators"))
+r <- add_category(r, recipe_category("poverty", "Poverty measures", parent = "income"))
+
+# Predefined categories
+default_categories()
+#> [1] "labor_market" "income" "education" "health" "demographics" "housing"
+```
+
+### Certification
+
+Three levels with increasing trust:
+
+| Level | Numeric | Use Case |
+|-------|---------|----------|
+| `community` | 1 | User-contributed, no formal review |
+| `reviewed` | 2 | Peer-reviewed by academic institution |
+| `official` | 3 | Published by the statistical office (e.g., INE) |
+
+```r
+r <- certify_recipe(r,
   recipe_certification("reviewed",
     certifier = "IECON",
-    notes = "Revisada por equipo de investigacion"
+    notes = "Methodology validated against INE publication"
   )
 )
 ```
 
-## Categorias predefinidas
+## Validation
+
+Before applying a recipe to a new survey, verify that all required variables exist:
 
 ```r
-default_categories()
-#> labor_market, income, education, health, demographics, housing
-```
-
-## Niveles de certificacion
-
-| Nivel | Descripcion |
-|-------|-------------|
-| `official` | Publicada por la institucion responsable (ej: INE) |
-| `reviewed` | Revisada por pares o instituciones academicas |
-| `community` | Contribucion de la comunidad, sin revision formal |
-
-## Guardar y cargar
-
-```r
-# JSON local
-save_recipe(mi_receta, "pobreza_monetaria.json")
-receta_cargada <- read_recipe("pobreza_monetaria.json")
-
-# La receta incluye metasurvey_version para reproducibilidad
-```
-
-## Aplicar una receta
-
-```r
-svy_nuevo <- Survey$new(
-  data = datos_2024, edition = "2024", type = "ech",
-  engine = "data.table",
-  weight = add_weight(annual = "pesoano")
-)
-
-# Agregar y ejecutar
-svy_nuevo <- svy_nuevo |>
-  add_recipe(receta_cargada) |>
-  bake_recipes()
-```
-
-## Validar una receta
-
-Antes de aplicar, se puede verificar que el survey tiene las variables necesarias:
-
-```r
-mi_receta$validate(svy_nuevo)
+r$validate(svy_2024)
 #> OK: All dependencies found (ht11, d26, lp)
+
+# Or will throw an error listing missing variables
 ```
 
-## Documentacion automatica
+The validator inspects `depends_on` fields from the recipe's steps.
+
+## Serialization
+
+### JSON
 
 ```r
-mi_receta$doc()
-#> Recipe: pobreza_monetaria
+save_recipe(r, "recipe.json")
+r2 <- read_recipe("recipe.json")
+```
+
+The JSON includes `metasurvey_version` for reproducibility tracking. Steps are stored as deparsed call strings. On deserialization, `read_recipe()` parses them back to call objects (with a warning on parse fallback).
+
+### Programmatic
+
+```r
+r$to_list()    # Returns a plain list suitable for jsonlite::toJSON()
+```
+
+## Auto-Documentation
+
+```r
+r$doc()
+#> Recipe: poverty_indicators
 #> Author: Juan Perez (IECON)
 #> Survey: ech / 2023
-#> Certification: reviewed (IECON)
+#> Certification: reviewed
 #>
-#> Steps:
-#>   1. step_compute: ingreso_pc = ht11 / d26
-#>   2. step_recode: pobre = ifelse(ingreso_pc < lp, 1, 0)
-#>   3. step_remove: ht11, d26
+#> Pipeline:
+#>   1. [compute] income_pc = ht11 / d26
+#>   2. [recode]  poor = as.integer(income_pc < lp)
+#>   3. [remove]  ht11, d26
 #>
-#> Depends on: ht11, d26, lp
-#> Creates: ingreso_pc, pobre
+#> Dependencies: ht11, d26, lp
+#> Outputs: income_pc, poor
 ```
 
-## Convertir steps existentes a receta
+## Registry
+
+The registry pattern provides local discovery and ranking:
 
 ```r
-# Si ya aplicaste steps directamente
-svy <- svy |>
-  step_compute(x = a + b) |>
-  step_recode(cat = ifelse(x > 5, 1, 0))
-
-# Convertir los steps del survey a receta
-receta <- steps_to_recipe(
-  svy,
-  name = "mi_pipeline",
-  user = "mi_nombre",
-  description = "Pipeline convertido"
-)
-```
-
-## Registry: descubrir recetas
-
-El registry permite buscar, filtrar y rankear recetas de un backend (JSON local o MongoDB).
-
-```r
-# Configurar backend local
+# Configure backend
 set_backend("local", path = "recipes.json")
 
-# Publicar
-publish_recipe(mi_receta)
+# CRUD
+publish_recipe(r)
+get_recipe("recipe_id")
 
-# Buscar
-search_recipes("pobreza")
-
-# Filtrar
+# Discovery
+search_recipes("poverty")                                    # text search
 filter_recipes(survey_type = "ech", certification_level = "official")
-
-# Ranking
-rank_recipes(n = 10)  # Top 10 por descargas
+rank_recipes(n = 10)                                         # by download count
 ```
 
-## API remota
+Backend implementations: `RecipeBackend` (JSON file) and MongoDB adapter. The backend is pluggable via `set_backend()`.
+
+## Remote API
 
 ```r
 configure_api(url = "https://metasurvey-api-production.up.railway.app")
-api_login("email@example.com", "password")
+api_login("email", "password")
 
-# Publicar
-api_publish_recipe(mi_receta)
-
-# Listar
+api_publish_recipe(r)
 api_list_recipes(survey_type = "ech")
-
-# Descargar
-receta <- api_get_recipe("recipe_id_123")
+api_get_recipe("recipe_id")
 ```
 
-## Explorador Shiny
+See [API Reference](API-Reference) for full endpoint documentation.
+
+## Applying Recipes
 
 ```r
-explore_recipes()
-# Abre app interactiva con busqueda, filtros, y visualizacion
+svy <- svy |>
+  add_recipe(r) |>
+  bake_recipes()
 ```
 
-Ver [Shiny Explorer](Shiny-Explorer) para mas detalles.
+`bake_recipes()` iterates `svy$recipes`, parses each step call (if stored as string), evaluates it in an isolated `new.env()`, and applies the transformation to the survey's data. The environment isolation (added in v0.0.7) prevents leakage of variables between recipe steps.

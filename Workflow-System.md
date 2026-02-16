@@ -1,176 +1,158 @@
-# Sistema de Workflows
+# Workflow System
 
-Los workflows capturan estimaciones estadisticas (`svymean`, `svytotal`, `svyratio`, `svyby`) aplicadas a surveys procesados con recetas. Son el ultimo eslabon de la cadena de reproducibilidad: datos -> steps -> receta -> workflow.
+`workflow()` executes statistical estimations from the `survey` package on `Survey` objects and returns structured `data.table` results. When the survey has attached recipes, the estimation is automatically captured as a `RecipeWorkflow` for reproducibility.
 
-## Ejecutar un workflow
+## Basic Usage
 
 ```r
-resultado <- workflow(
+result <- workflow(
   survey = list(svy),
-  svymean(~ingreso_pc, na.rm = TRUE),
-  svytotal(~pobre, na.rm = TRUE),
+  svymean(~income_pc, na.rm = TRUE),
+  svytotal(~poor, na.rm = TRUE),
   estimation_type = "annual"
 )
-
-print(resultado)
-#>         stat    value      se       cv estimation_type survey_edition
-#> 1: ingreso_pc 23456.7  456.78  0.019          annual           2023
-#> 2:      pobre  125000 3200.00  0.026          annual           2023
 ```
 
-## Tipos de estimacion
+**Return type:** `data.table` with columns:
 
-| Tipo | Peso que usa | Descripcion |
-|------|-------------|-------------|
-| `"annual"` | `weight$annual` | Estimaciones anuales |
-| `"quarterly"` | `weight$quarterly` | Estimaciones trimestrales |
-| `"monthly"` | `weight$monthly` | Estimaciones mensuales |
+| Column | Type | Description |
+|--------|------|-------------|
+| `stat` | character | Variable name from the formula |
+| `value` | numeric | Point estimate |
+| `se` | numeric | Standard error (from `survey::SE()`) |
+| `cv` | numeric | Coefficient of variation (from `survey::cv()`) |
+| `estimation_type` | character | The estimation type used |
+| `survey_edition` | character | Edition of the source survey |
 
-El peso se selecciona automaticamente segun la especificacion del survey:
+## Estimation Types and Weight Selection
+
+`estimation_type` determines which weight column is used to construct the `svydesign`:
 
 ```r
-svy <- Survey$new(
-  data = dt, edition = "2023", type = "ech",
-  engine = "data.table",
-  weight = add_weight(
-    annual = "pesoano",
-    monthly = "pesomes",
-    quarterly = "pesotri"
-  )
+weight = add_weight(
+  annual = "pesoano",
+  monthly = "pesomes",
+  quarterly = "pesotri"
 )
+
+workflow(list(svy), svymean(~x), estimation_type = "annual")    # uses pesoano
+workflow(list(svy), svymean(~x), estimation_type = "monthly")   # uses pesomes
+workflow(list(svy), svymean(~x), estimation_type = "quarterly") # uses pesotri
 ```
 
-## Estimaciones soportadas
+## Supported Estimation Functions
+
+All functions from the `survey` package that operate on `svydesign` objects:
 
 ```r
-# Media
-workflow(svy_list, svymean(~variable, na.rm = TRUE), estimation_type = "annual")
+# Mean
+svymean(~variable, na.rm = TRUE)
 
 # Total
-workflow(svy_list, svytotal(~variable, na.rm = TRUE), estimation_type = "annual")
+svytotal(~variable, na.rm = TRUE)
 
 # Ratio
-workflow(svy_list, svyratio(~numerador, ~denominador, na.rm = TRUE), estimation_type = "annual")
+svyratio(~numerator, ~denominator, na.rm = TRUE)
 
-# Estimacion por dominio
-workflow(svy_list, svyby(~variable, ~grupo, svymean, na.rm = TRUE), estimation_type = "annual")
+# Domain estimation (cross-tabulation)
+svyby(~variable, ~domain, svymean, na.rm = TRUE)
 ```
 
-## Multiples surveys (serie temporal)
+Multiple estimation calls in a single `workflow()`:
 
 ```r
-resultado <- workflow(
-  survey = list(ech_2020, ech_2021, ech_2022, ech_2023),
-  svymean(~pobre, na.rm = TRUE),
-  estimation_type = "annual"
-)
-
-# Resultado tiene una fila por survey x estimacion
-#>    stat  value    se     cv estimation_type survey_edition
-#> 1: pobre 0.145  0.006  0.041         annual          2020
-#> 2: pobre 0.138  0.005  0.036         annual          2021
-#> 3: pobre 0.130  0.005  0.038         annual          2022
-#> 4: pobre 0.125  0.005  0.040         annual          2023
-```
-
-## Multiples estimaciones
-
-```r
-resultado <- workflow(
+result <- workflow(
   survey = list(svy),
-  svymean(~pobre, na.rm = TRUE),
-  svymean(~indigente, na.rm = TRUE),
-  svytotal(~poblacion_activa, na.rm = TRUE),
-  svyby(~ingreso_pc, ~departamento, svymean, na.rm = TRUE),
+  svymean(~poor, na.rm = TRUE),
+  svymean(~income_pc, na.rm = TRUE),
+  svytotal(~active_pop, na.rm = TRUE),
+  svyby(~income_pc, ~department, svymean, na.rm = TRUE),
   estimation_type = "annual"
 )
+# Returns a single data.table with all results row-bound
 ```
 
-## Auto-captura con recetas
+## Time Series (Multiple Surveys)
 
-Cuando un survey tiene recetas asociadas, `workflow()` captura automaticamente metadata del pipeline para crear un `RecipeWorkflow`:
+Pass a list of surveys for multi-period estimation:
 
 ```r
-svy <- svy |>
-  add_recipe(mi_receta) |>
-  bake_recipes()
-
-resultado <- workflow(list(svy), svymean(~pobre), estimation_type = "annual")
-
-# El survey ahora tiene un workflow registrado
-length(svy$workflows)
-#> [1] 1
+result <- workflow(
+  survey = list(ech_2020, ech_2021, ech_2022, ech_2023),
+  svymean(~poor, na.rm = TRUE),
+  estimation_type = "annual"
+)
+#>   stat  value    se     cv estimation_type survey_edition
+#> 1: poor 0.145  0.006  0.041         annual          2020
+#> 2: poor 0.138  0.005  0.036         annual          2021
+#> 3: poor 0.130  0.005  0.038         annual          2022
+#> 4: poor 0.125  0.005  0.040         annual          2023
 ```
 
-## RecipeWorkflow
+Each survey is processed independently with its own design and weights.
 
-El objeto `RecipeWorkflow` almacena la estimacion completa para publicar:
+## PoolSurvey
 
-```r
-wf <- svy$workflows[[1]]
-
-wf$name
-wf$calls           # Llamadas deparsed
-wf$recipe_ids      # IDs de recetas usadas
-wf$estimation_type
-wf$weight_spec
-
-# Documentacion auto-generada
-wf$doc()
-```
-
-## Guardar y publicar workflows
-
-```r
-# Local
-save_workflow(wf, "workflow_pobreza.json")
-wf_cargado <- read_workflow("workflow_pobreza.json")
-
-# Reproducir
-reproduce_workflow(wf_cargado, svy)
-
-# Publicar a registry
-set_workflow_backend("local", path = "workflows.json")
-publish_workflow(wf)
-
-# Buscar
-search_workflows("pobreza")
-filter_workflows(survey_type = "ech")
-find_workflows_for_recipe("recipe_id_pobreza")
-```
-
-## PoolSurvey workflows
-
-Para surveys agrupados:
+For pooled estimation across grouped surveys:
 
 ```r
 pool <- PoolSurvey$new(list(
-  annual = list(
-    "2023" = list(svy_jan, svy_feb, ..., svy_dec)
-  )
+  annual = list("2023" = list(svy_jan, svy_feb, ..., svy_dec))
 ))
 
-resultado <- workflow(
-  survey = pool,
-  svymean(~ingreso_pc, na.rm = TRUE),
-  estimation_type = "annual"
-)
+result <- workflow(pool, svymean(~income_pc), estimation_type = "annual")
 ```
 
-## Columnas del resultado
+## Auto-Capture (RecipeWorkflow)
 
-| Columna | Descripcion |
-|---------|-------------|
-| `stat` | Nombre de la variable estimada |
-| `value` | Valor de la estimacion |
-| `se` | Error estandar |
-| `cv` | Coeficiente de variacion |
-| `estimation_type` | Tipo de estimacion |
-| `survey_edition` | Edicion del survey |
-
-Para evaluar calidad:
+When a survey has recipes attached, `workflow()` automatically creates a `RecipeWorkflow` object:
 
 ```r
-evaluate_cv(resultado)
-# Clasifica CVs segun umbrales estandar
+svy <- svy |> add_recipe(r) |> bake_recipes()
+
+result <- workflow(list(svy), svymean(~poor), estimation_type = "annual")
+
+# Captured workflow
+wf <- svy$workflows[[1]]
+wf$name             # auto-generated
+wf$calls            # deparsed estimation calls
+wf$recipe_ids       # IDs of recipes used
+wf$estimation_type  # "annual"
+wf$weight_spec      # weight configuration
 ```
+
+This capture happens via the internal `.capture_workflow()` function.
+
+## RecipeWorkflow Serialization
+
+```r
+save_workflow(wf, "workflow.json")
+wf <- read_workflow("workflow.json")
+
+# Reproduce on new data
+reproduce_workflow(wf, svy_new)
+```
+
+The JSON includes `metasurvey_version`, deparsed calls, recipe IDs, and weight specs.
+
+## Workflow Registry
+
+Parallel to the recipe registry:
+
+```r
+set_workflow_backend("local", path = "workflows.json")
+
+publish_workflow(wf)
+search_workflows("poverty")
+filter_workflows(survey_type = "ech", recipe_id = "recipe_001")
+rank_workflows(n = 10)
+find_workflows_for_recipe("recipe_001")  # cross-reference
+```
+
+## CV Quality Assessment
+
+```r
+evaluate_cv(result)
+```
+
+Classifies coefficients of variation against standard statistical publication thresholds.
