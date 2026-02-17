@@ -1,6 +1,6 @@
 # API Reference
 
-metasurvey ships a self-hosted REST API (Plumber) with JWT authentication for remote recipe and workflow publishing. The API client (`R/api_client.R`, 618 LOC) provides R wrappers for all endpoints.
+metasurvey ships a self-hosted REST API (Plumber) with JWT authentication for remote recipe and workflow publishing. The API client (`R/api_client.R`) provides R wrappers for all endpoints.
 
 ## Configuration
 
@@ -64,6 +64,37 @@ Query parameters for listing: `survey_type`, `category`, `certification`
 
 Query parameters: `survey_type`, `recipe_id`, `certification`
 
+### Stars (Ratings)
+
+| Method | Endpoint | R Function | Description |
+|--------|----------|------------|-------------|
+| PUT | `/recipes/:id/star` | `api_star_recipe(id, value)` | Rate recipe 1-5 (upsert) |
+| GET | `/recipes/:id/stars` | `api_get_recipe_stars(id)` | Star summary: average, count, user_value |
+| PUT | `/workflows/:id/star` | `api_star_workflow(id, value)` | Rate workflow 1-5 (upsert) |
+| GET | `/workflows/:id/stars` | `api_get_workflow_stars(id)` | Star summary |
+
+One rating per user per target. PUT replaces the previous rating.
+
+### Comments
+
+| Method | Endpoint | R Function | Description |
+|--------|----------|------------|-------------|
+| POST | `/recipes/:id/comments` | `api_comment_recipe(id, text)` | Add comment to recipe |
+| GET | `/recipes/:id/comments` | `api_get_recipe_comments(id)` | List recipe comments |
+| POST | `/workflows/:id/comments` | `api_comment_workflow(id, text)` | Add comment to workflow |
+| GET | `/workflows/:id/comments` | `api_get_workflow_comments(id)` | List workflow comments |
+| DELETE | `/comments/:id` | `api_delete_comment(comment_id)` | Delete own comment |
+
+Comments are flat (no threads), sorted chronologically. Max 2000 characters. Authors can delete their own comments.
+
+### Backlinks (Dependents)
+
+| Method | Endpoint | R Function | Description |
+|--------|----------|------------|-------------|
+| GET | `/recipes/:id/dependents` | `api_get_recipe_dependents(id)` | Recipes that depend on this one |
+
+Resolved via `depends_on_recipes` field — no separate collection needed.
+
 ### Authentication
 
 | Method | Endpoint | R Function | Description |
@@ -84,10 +115,10 @@ Query parameters: `survey_type`, `recipe_id`, `certification`
 | Measure | Implementation |
 |---------|---------------|
 | Token storage | R `options()` only, not `Sys.setenv()` |
-| Token expiry | `TRUE` on `NULL`/malformed `exp` → forces refresh |
+| Token expiry | `TRUE` on `NULL`/malformed `exp` -> forces refresh |
 | Error messages | Sanitized to 200 char max |
 | ID validation | Alphanumeric whitelist via `validate_api_id()` |
-| Password policy | 8–128 characters |
+| Password policy | 8-128 characters |
 | Request timeout | 15 seconds |
 
 ## Internal Architecture
@@ -100,7 +131,7 @@ Central dispatcher that:
 1. Resolves URL via `api_url()`
 2. Attaches JWT header via `api_token()`
 3. Auto-refreshes token if `token_expires_soon()` returns `TRUE`
-4. Executes `httr::GET` or `httr::POST`
+4. Executes via `httr2` (supports GET, POST, PUT, DELETE)
 5. Parses JSON response
 6. Sanitizes error messages on non-2xx status
 
@@ -116,7 +147,7 @@ docker run -p 8080:8080 \
   metasurvey-api
 ```
 
-Backend: MongoDB for recipe/workflow storage. Deployed on Railway (production).
+Backend: MongoDB for recipe/workflow/stars/comments storage. Deployed on Railway (production).
 
 ## ANDA5 Catalog (Direct Client)
 
@@ -139,4 +170,4 @@ vars <- anda_variables(catalog_id = 767)
 anda_download_microdata(catalog_id = 767, dest = "ech_2024.sav")
 ```
 
-These functions hit `https://www4.ine.gub.uy/Anda5/` directly with `httr::GET` (SSL verification disabled for the INE endpoint, `httr::config(ssl_verifypeer = FALSE)`).
+These functions hit `https://www4.ine.gub.uy/Anda5/` directly with `httr2`.

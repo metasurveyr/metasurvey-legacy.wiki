@@ -11,6 +11,7 @@ Steps are the atomic transformation unit. Each `step_*()` call captures an uneva
 | `rename` | `step_rename()` | `data.table::setnames()` |
 | `remove` | `step_remove()` | Column deletion via `:=`(col = NULL) |
 | `join` | `step_join()` | `merge.data.table()` |
+| `validate` | `step_validate()` | Non-mutating data quality checks |
 
 ## step_compute()
 
@@ -96,6 +97,59 @@ poverty_lines <- data.table::data.table(
 
 svy |> step_join(poverty_lines, by = "department")
 ```
+
+## step_validate()
+
+*Since v0.0.18.* Non-mutating data quality checks within the pipeline. Validates invariants without modifying data — if checks fail, the pipeline stops (or warns) before downstream steps consume invalid data.
+
+```r
+svy |> step_validate(
+  income > 0,
+  !is.na(age),
+  positive_age = age > 0,
+  .min_n = 100,
+  .action = "stop"
+)
+```
+
+### Parameters
+
+| Parameter | Description | Default |
+|-----------|-------------|---------|
+| `...` | Logical expressions evaluated row-wise against data | (required) |
+| `.min_n` | Minimum row count before row-level checks | `NULL` (skip) |
+| `.action` | `"stop"` (error) or `"warn"` (non-fatal warning) | `"stop"` |
+
+### Named vs unnamed checks
+
+- **Unnamed:** `income > 0` — failure message shows the expression
+- **Named:** `positive_income = income > 0` — failure message uses the name `"positive_income"`
+
+### Behavior
+
+1. If `.min_n` is set, checks `nrow(data) >= .min_n` first
+2. Each logical expression is evaluated row-wise against the data
+3. Rows where the expression is `FALSE` are counted as failures
+4. With `.action = "stop"`, any failure raises an error; with `"warn"`, it emits a warning and continues
+5. Data passes through unchanged — `step_validate()` never adds, removes, or modifies columns
+
+### Pipeline example
+
+```r
+svy |>
+  step_compute(income_pc = ht11 / d26) |>
+  step_validate(
+    income_pc > 0,
+    !is.na(income_pc),
+    .action = "stop"
+  ) |>
+  step_recode(poor = as.integer(income_pc < lp)) |>
+  bake_steps()
+```
+
+### With RotativePanelSurvey
+
+`step_validate()` delegates to implantation + follow-up surveys, running checks on each wave independently.
 
 ## Execution Model
 

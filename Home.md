@@ -30,7 +30,7 @@ Raw data --> Survey$new() --> step_*() --> bake_steps() --> workflow() --> data.
 ```
 
 1. **Survey** -- R6 container: `data.table` + sampling design + metadata
-2. **Steps** -- Lazy transformations: `compute`, `recode`, `rename`, `remove`, `join`
+2. **Steps** -- Lazy transformations: `compute`, `recode`, `rename`, `remove`, `join`, `validate`
 3. **Recipes** -- Serializable bundles of steps with provenance metadata
 4. **Workflows** -- Captured `svymean`/`svytotal`/`svyratio`/`svyby` calls with results
 5. **Indicators** -- Published estimation results with full traceability (indicator -> workflow -> recipe)
@@ -50,6 +50,7 @@ svy <- Survey$new(
 svy <- svy |>
   step_compute(income_pc = ht11 / d26) |>
   step_recode(poor = as.integer(income_pc < lp)) |>
+  step_validate(income_pc > 0, !is.na(poor), .action = "warn") |>
   bake_steps()
 
 workflow(list(svy), svymean(~poor, na.rm = TRUE), estimation_type = "annual")
@@ -63,22 +64,22 @@ workflow(list(svy), svymean(~poor, na.rm = TRUE), estimation_type = "annual")
 |------|-------------|
 | [Architecture](Architecture) | R6 class hierarchy, data flow, lazy evaluation internals |
 | [Quick Start](Quick-Start) | End-to-end tutorial: load, transform, estimate, publish |
-| [Step Pipeline](Step-Pipeline) | `step_compute`, `step_recode`, `step_rename`, `step_remove`, `step_join` |
+| [Step Pipeline](Step-Pipeline) | `step_compute`, `step_recode`, `step_rename`, `step_remove`, `step_join`, `step_validate` |
 | [Recipe System](Recipe-System) | Recipe lifecycle: create, validate, serialize, registry, API |
 | [Workflow System](Workflow-System) | `workflow()`, estimation types, auto-capture, reproducibility |
 | [Complex Designs](Complex-Designs) | `svrepdesign`, rotating panels, `PoolSurvey`, weight specs |
-| [API Reference](API-Reference) | REST endpoints, JWT auth, CRUD operations, indicators |
+| [API Reference](API-Reference) | REST endpoints, JWT auth, CRUD operations, stars, comments, indicators |
 | [Indicators](Indicators) | Published estimation results with traceability |
 | [Self-Hosting](Self-Hosting) | Deploy the full stack with Docker Compose |
-| [Shiny Explorer](Shiny-Explorer) | Interactive recipe/workflow browser architecture |
+| [Shiny Explorer](Shiny-Explorer) | Interactive recipe/workflow browser with ratings and comments |
 | [Roadmap](Roadmap) | Planned features with links to GitHub Discussions |
 | [FAQ](FAQ) | Common pitfalls, error resolution, performance tips |
-| [Contributing](Contributing) | Dev setup, conventions, how to extend the package |
+| [Contributing](Contributing) | Dev setup, conventions, how to contribute |
 
 ## Links
 
 - [pkgdown site](https://metasurveyr.github.io/metasurvey)
 - [GitHub](https://github.com/metasurveyr/metasurvey)
 - [CRAN](https://cran.r-project.org/package=metasurvey) (pending)
-- [Issues](https://github.com/metasurveyr/metasurvey/issues)
-- [Discussions](https://github.com/orgs/metasurveyr/discussions)
+- [Discussions](https://github.com/orgs/metasurveyr/discussions) -- propose improvements and new features here
+- [Issues](https://github.com/metasurveyr/metasurvey/issues) -- report bugs

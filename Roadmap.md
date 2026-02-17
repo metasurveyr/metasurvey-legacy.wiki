@@ -15,7 +15,6 @@ Planned features tracked as GitHub Discussions. Priorities reflect implementatio
 | Parallel `bake_steps()` / `workflow()` | [#173](https://github.com/orgs/metasurveyr/discussions/173) | Proposed | Needs `future`/`future.apply` (not currently in Suggests). |
 | `workflow_table()` with `gt` | [#174](https://github.com/orgs/metasurveyr/discussions/174) | Proposed | Needs `gt` (not currently in Suggests). Closes data to publication loop. |
 | Recipe versioning + `recipe_diff()` | [#175](https://github.com/orgs/metasurveyr/discussions/175) | Proposed | Semver for recipes, structural diffing between versions. |
-| `step_validate()` | [#176](https://github.com/orgs/metasurveyr/discussions/176) | Proposed | Declarative data quality checks within the pipeline. |
 | STATA cross-validation | [#168](https://github.com/metasurveyr/metasurvey/issues/168) | Open | Validate metasurvey results match STATA output on same data. |
 
 ## P2 -- Medium Priority
@@ -41,6 +40,9 @@ Planned features tracked as GitHub Discussions. Priorities reflect implementatio
 
 | Feature | Version | Notes |
 |---------|---------|-------|
+| `step_validate()` | v0.0.18 | Declarative data quality checks within the pipeline. ([#176](https://github.com/orgs/metasurveyr/discussions/176)) |
+| Stars + comments + backlinks | v0.0.18 | Rate (1-5) and comment on recipes/workflows. Auto-linking via `depends_on_recipes`. |
+| `optimize_steps()` | v0.0.18 | Collapse consecutive `step_compute()` calls. ([#194](https://github.com/metasurveyr/metasurvey/issues/194)) |
 | CRAN submission | v0.0.17 | Submitted 2026-02-17. 0 errors, 0 warnings, 1 NOTE (size). |
 | Indicators API | v0.0.17 | `/indicators` endpoints with traceability. Feature-gated. |
 | Compute worker | v0.0.17 | Docker service for on-demand estimation with private microdata. |
@@ -60,6 +62,7 @@ Planned features tracked as GitHub Discussions. Priorities reflect implementatio
 
 | Version | Date | Key Changes |
 |---------|------|-------------|
+| 0.0.18 | 2026-02 | `step_validate()`, stars/comments/backlinks, `optimize_steps()` |
 | 0.0.17 | 2026-02 | Indicators API, compute worker, self-hosting, CRAN submission |
 | 0.0.16 | 2026-02 | `crayon` to `cli`, `httr` to `httr2`, clean Suggests |
 | 0.0.15 | 2026-02 | `strata` support, international surveys vignette |

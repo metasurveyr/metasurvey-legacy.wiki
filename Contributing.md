@@ -1,5 +1,21 @@
 # Contributing
 
+## How to Contribute
+
+### Propose improvements and new features
+
+**Use [GitHub Discussions](https://github.com/orgs/metasurveyr/discussions)** to propose new features, improvements, and ideas. Post in the "Ideas" category with a clear description of the problem and your proposed solution.
+
+The metasurvey team reviews discussions and prioritizes which ideas get promoted to implementation. This keeps the roadmap focused and avoids feature creep.
+
+### Report bugs
+
+**Use [GitHub Issues](https://github.com/metasurveyr/metasurvey/issues)** to report bugs. Include: metasurvey version (`packageVersion("metasurvey")`), R version (`R.version.string`), and a minimal reproducible example.
+
+Issues are triaged and prioritized by the metasurvey team.
+
+> **In short:** Discussions = propose improvements. Issues = report bugs. The team decides what gets built and when.
+
 ## Development Setup
 
 ```bash
@@ -9,7 +25,7 @@ cd metasurvey
 
 ```r
 remotes::install_deps(dependencies = TRUE)
-devtools::test()    # 870+ tests, 0 failures expected
+devtools::test()    # 2800+ tests, 0 failures expected
 devtools::check()   # 0 errors, 0 warnings, 0 notes expected
 ```
 
@@ -17,12 +33,12 @@ devtools::check()   # 0 errors, 0 warnings, 0 notes expected
 
 ```
 R/
-  survey.R            # Survey + PoolSurvey R6 classes (1,148 LOC)
-  PanelSurvey.R       # RotativePanelSurvey R6 (544 LOC)
-  steps.R             # step_compute/recode/rename/remove/join + bake_steps (1,674 LOC)
-  Step.R              # Step R6 class (270 LOC)
-  Recipes.R           # Recipe R6 + recipe()/save_recipe/read_recipe (1,063 LOC)
-  RecipeWorkflow.R    # RecipeWorkflow R6 (411 LOC)
+  survey.R            # Survey + PoolSurvey R6 classes
+  PanelSurvey.R       # RotativePanelSurvey R6
+  steps.R             # step_compute/recode/rename/remove/join/validate + bake_steps
+  Step.R              # Step R6 class
+  Recipes.R           # Recipe R6 + recipe()/save_recipe/read_recipe
+  RecipeWorkflow.R    # RecipeWorkflow R6
   RecipeRegistry.R    # In-memory registry with JSON backend
   RecipeAPI.R         # RecipeBackend (JSON/MongoDB)
   WorkflowRegistry.R  # WorkflowRegistry
@@ -30,7 +46,7 @@ R/
   recipe_tidy_api.R   # Functional wrappers: recipe_user(), recipe_category(), etc.
   workflow_tidy_api.R  # Functional wrappers: search_workflows(), etc.
   workflow.R          # workflow() — estimation dispatcher
-  api_client.R        # REST client with JWT (618 LOC)
+  api_client.R        # REST client with JWT
   anda.R              # ANDA5/INE Uruguay DDI integration
   load_survey.R       # File I/O (sav, dta, csv, xlsx, zip)
   set_engine.R        # Engine configuration
@@ -92,7 +108,7 @@ parse(text = call_string)
 - **Naming:** `test-{topic}.R` (e.g., `test-steps-basic.R`, `test-recipe.R`, `test-workflow.R`)
 - **Lazy mode:** All step tests assume `lazy_processing = TRUE` (default)
 - **Integration tests:** Use `skip_on_cran()` + `skip_if_not(file.exists(...))` for file-dependent tests
-- **Coverage:** 80%+ overall. Uncoverable: API functions requiring MongoDB (~36%), panel file loader (~42%)
+- **Coverage:** 90%+ overall. Uncoverable: API functions requiring MongoDB (~36%), panel file loader (~42%)
 
 ### Test Factory
 
@@ -107,12 +123,12 @@ make_test_panel()
 
 ## Adding a New Step Type
 
-1. **Internal function** in `R/steps.R` — implement the data transformation logic (see `compute()` as template)
-2. **Exported function** `step_newtype()` in `R/steps.R` — captures call, creates Step, dispatches to Survey/Panel/Pool
-3. **Whitelist** in `R/Step.R` — add `"newtype"` to the accepted types
-4. **bake_step()** — add case in the switch for the new type
+1. **Internal function** in `R/steps.R` -- implement the data transformation logic (see `compute()` as template)
+2. **Exported function** `step_newtype()` in `R/steps.R` -- captures call, creates Step, dispatches to Survey/Panel/Pool
+3. **Whitelist** in `R/Step.R` -- add `"newtype"` to the accepted types
+4. **bake_step()** -- add case in the switch for the new type
 5. **Tests** in `tests/testthat/test-steps-basic.R` (Survey), `test-steps-panel.R` (Panel)
-6. **Documentation** — roxygen2 with `@export`, `@return`, `@examples`
+6. **Documentation** -- roxygen2 with `@export`, `@return`, `@examples`
 7. **Update `bake_steps_survey()`** if the step requires special handling
 
 ## Adding a New Backend
@@ -125,12 +141,7 @@ make_test_panel()
 
 ## Git Workflow
 
-- `main` — release branch, target for PRs
-- `develop` — active development
+- `main` -- release branch, target for PRs
+- `develop` -- active development
 - Run `devtools::document()` after changing roxygen comments (regenerates NAMESPACE + man/)
 - R CMD check must pass with 0 errors, 0 warnings before merge
-
-## Reporting Issues
-
-- **Bugs:** [GitHub Issues](https://github.com/metasurveyr/metasurvey/issues) with: metasurvey version, R version, minimal reproducible example
-- **Feature proposals:** [GitHub Discussions](https://github.com/orgs/metasurveyr/discussions) in the "Ideas" category

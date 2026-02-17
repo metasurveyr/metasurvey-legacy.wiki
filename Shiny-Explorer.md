@@ -15,20 +15,24 @@ Requires `shiny`, `bslib`, `bsicons`, `htmltools` (all in Suggests).
 
 ```
 app.R (158 LOC)
-  ├── mod_explore.R      — Recipe search, filter, gallery grid, detail modal
-  ├── mod_explore_workflows.R — Workflow gallery, timeline, recipe cross-refs
-  ├── mod_auth.R         — Login/register forms, JWT handling
-  ├── mod_profile.R      — User profile, token generation, admin panel
-  ├── ui_components.R    — Shared UI builders (cards, forms, CSS) — 75KB
-  └── api_utils.R        — API integration layer — 32KB
+  |-- mod_explore.R      -- Recipe search, filter, gallery grid, detail modal, stars, comments, backlinks
+  |-- mod_explore_workflows.R -- Workflow gallery, timeline, recipe cross-refs, stars, comments
+  |-- mod_auth.R         -- Login/register forms, JWT handling
+  |-- mod_profile.R      -- User profile, token generation, admin panel
+  |-- ui_components.R    -- Shared UI builders (cards, forms, star widget, comment card, CSS)
+  +-- api_utils.R        -- API integration layer
 ```
 
 ### mod_explore (Recipe Browser)
 
 - **Search:** Text input with `debounce(300)` on the reactive to reduce excessive API calls
 - **Filters:** Survey type (ECH, EAII, EPH, EAI), category (labor, income, education, health, demographics, housing), certification level (official, reviewed, community)
-- **Gallery:** Card grid showing name, author, description, download count, certification badge
-- **Detail modal:** Variable inputs/outputs, pipeline step visualization, R code snippet
+- **Gallery:** Card grid showing name, author, description, download count, star rating, certification badge
+- **Detail modal:**
+  - Variable inputs/outputs, pipeline step visualization, R code snippet
+  - **Star rating:** 5-star interactive widget (logged-in users can rate 1-5)
+  - **Comments:** chronological list with add/delete (logged-in users)
+  - **Used by (backlinks):** recipes that depend on this one via `depends_on_recipes`
 
 Generated code snippet example:
 
@@ -49,7 +53,8 @@ svy <- svy %>%
 
 - Timeline view of estimations
 - Cross-references to source recipes
-- Download counts and certification badges
+- Download counts, star rating, and certification badges
+- **Detail modal:** star rating widget + comments section (same as recipes, without backlinks)
 
 ### mod_auth (Authentication)
 
@@ -67,8 +72,8 @@ svy <- svy %>%
 ## Cross-Navigation
 
 Reactive values `pending_recipe_id` and `pending_workflow_id` enable:
-- Recipe card → linked workflows tab
-- Workflow card → source recipe detail
+- Recipe card -> linked workflows tab
+- Workflow card -> source recipe detail
 
 ## UI Stack
 
