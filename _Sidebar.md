@@ -1,4 +1,4 @@
-**metasurvey** v0.0.7
+**metasurvey** v0.0.17
 
 ---
 
@@ -15,7 +15,11 @@
 **Advanced**
 - [Complex Designs](Complex-Designs)
 - [API Reference](API-Reference)
+- [Indicators](Indicators)
 - [Shiny Explorer](Shiny-Explorer)
+
+**Deployment**
+- [Self-Hosting](Self-Hosting)
 
 **Project**
 - [Roadmap](Roadmap)
